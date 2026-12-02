@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from PyQt6.QtGui import QIcon
 import os
 import re
 import sys
