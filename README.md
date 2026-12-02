@@ -2,7 +2,7 @@
 
 A lightweight, native PyQt6 desktop app for Arch and Arch-based Linux distros that wraps `yt-dlp` and `ffmpeg` into a fast multi-platform media extractor.
 
-![ytgrab interface](assets/screenshot.png)
+![ytgrab interface](assets/screenshot-v2.png)
 
 ## What It Does
 
