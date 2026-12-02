@@ -10,6 +10,27 @@ A lightweight desktop app for downloading YouTube videos, playlists, and auto-ge
 - **Clean audio extraction:** Downloads only the audio stream when you pick MP3, M4A, or FLAC—no leftover `.webp` thumbnails cluttering your music folders unless you explicitly turn cover art on.
 - **Fewer 403 blocks:** Spaces out requests during bulk pulls, keeps a local archive of finished tracks so interrupted runs pick up where they left off, and lets you pass cookies from Brave, Firefox, Chromium, Chrome, Vivaldi, or Edge.
 
+## Architecture
+
+```mermaid
+flowchart TD
+    A[User Input: Batch URLs in PyQt6 GUI] --> B[parse_youtube_url]
+    B -->|Single Video| C1[--no-playlist]
+    B -->|Standard Playlist PL...| C2[--yes-playlist --playlist-end N]
+    B -->|Auto-Mix RD...| C3[Rewrite to /watch?v=seed&list=RD...]
+
+    C1 & C2 & C3 --> D[Flag Assembler]
+    D --> E{Extraction Options}
+    E -->|Format| F1[MP3 V0 / M4A / FLAC / MP4 1080p / MKV]
+    E -->|Hygiene & Speed| F2[-N 4 Chunks + -P temp:/tmp/ytgrab]
+    E -->|Anti-403 & State| F3[Request Pacing + archive.txt + Cookies]
+
+    F1 & F2 & F3 --> G[QProcess: Async yt-dlp Subprocess]
+    G --> H[FFmpeg Post-Processing & Cover Art Muxing in /tmp/ytgrab]
+    H --> I[Move Final Media to Output Directory]
+    I --> J[Sweep Residual Scratch Files & Update Progress Bars]
+```
+
 ## Installation
 
 ### Build and install with `makepkg` (Recommended)
