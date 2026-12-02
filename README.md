@@ -70,3 +70,9 @@ Download history is stored in `~/.local/share/ytgrab/archive.txt`. Delete that f
 A consolidated technical engineering, release, and optimization report covering system architecture, execution pipeline, incident resolutions, and post-release evaluations is available directly in the repository:
 
 - **[ytgrab_Engineering_and_Release_Report.docx](./ytgrab_Engineering_and_Release_Report.docx)** — Full architectural breakdown, root-cause incident log, and v1.0.0+ optimization review.
+
+## Multi-Platform & Smart Format Behavior
+
+- **Platform Selector & Auto-Detect:** Defaults to **YouTube** while automatically detecting links from **Instagram**, **X / Twitter**, **Facebook**, **TikTok**, **Reddit**, **SoundCloud**, **Bandcamp**, **Twitch**, and **Vimeo**.
+- **Smart Format Auto-Switch:** Selecting or pasting video-first social links automatically switches output to **MP4 (1080p Video)**, while audio platforms (**SoundCloud**, **Bandcamp**) and **YouTube** default to **MP3 (Best V0 Audio)**.
+- **Scratch Isolation & Speed:** Downloads run with `-N 4` parallel fragments and `-P temp:/tmp/ytgrab` so temporary thumbnails and `.part` files never clutter your destination folder.
