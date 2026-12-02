@@ -125,36 +125,90 @@ QPlainTextEdit#LogBox {
 """
 
 
-def parse_youtube_url(raw_url: str) -> tuple[str, str | None, str | None]:
+def classify_url(raw_url: str, forced_platform: str = "auto") -> tuple[str, str, str]:
+    """
+    Classify a media URL into (platform, kind, normalized_url).
+    """
     url = raw_url.strip()
     if not url:
-        return "single", None, None
+        return ("web", "single", url)
+
+    if not re.match(r"^https?://", url, re.IGNORECASE):
+        url = "https://" + url
 
     parsed = urlparse(url)
+    host = parsed.netloc.lower()
     qs = parse_qs(parsed.query)
 
+    if forced_platform != "auto":
+        platform = forced_platform
+    elif any(d in host for d in ("youtube.com", "youtu.be", "music.youtube.com")):
+        platform = "youtube"
+    elif "instagram.com" in host or "instagr.am" in host:
+        platform = "instagram"
+    elif "x.com" in host or "twitter.com" in host:
+        platform = "twitter"
+    elif "facebook.com" in host or "fb.watch" in host or "fb.com" in host:
+        platform = "facebook"
+    elif "tiktok.com" in host:
+        platform = "tiktok"
+    elif "reddit.com" in host or "redd.it" in host:
+        platform = "reddit"
+    elif "soundcloud.com" in host:
+        platform = "soundcloud"
+    elif "bandcamp.com" in host:
+        platform = "bandcamp"
+    elif "twitch.tv" in host:
+        platform = "twitch"
+    elif "vimeo.com" in host:
+        platform = "vimeo"
+    else:
+        platform = "web"
+
+    if platform == "youtube":
+        list_id = qs.get("list", [""])[0]
+        video_id = qs.get("v", [""])[0]
+        if not video_id and "youtu.be" in host:
+            part = parsed.path.strip("/").split("/")[0]
+            if part:
+                video_id = part
+        if list_id.startswith("RD"):
+            seed = video_id if len(video_id) == 11 else list_id[2:13]
+            if len(seed) == 11:
+                return ("youtube", "mix", f"https://www.youtube.com/watch?v={seed}&list={list_id}")
+            return ("youtube", "mix", url)
+        if list_id:
+            return ("youtube", "playlist", url)
+        return ("youtube", "single", url)
+
+    if platform == "soundcloud":
+        return ("soundcloud", "playlist" if "/sets/" in parsed.path.lower() else "single", url)
+    if platform == "bandcamp":
+        return ("bandcamp", "playlist" if "/album/" in parsed.path.lower() else "single", url)
+
+    return (platform, "single", url)
+
+
+def parse_youtube_url(raw_url: str) -> tuple[str, str | None, str | None]:
+    _platform, kind, norm = classify_url(raw_url)
+    parsed = urlparse(norm)
+    qs = parse_qs(parsed.query)
     video_id = qs.get("v", [None])[0]
     list_id = qs.get("list", [None])[0]
-
-    if not video_id and "youtu.be" in parsed.netloc:
-        path_id = parsed.path.lstrip("/").split("/")[0]
-        if path_id:
-            video_id = path_id
-
-    if list_id:
-        if list_id.startswith("RD"):
-            if not video_id and len(list_id) >= 13:
-                video_id = list_id[2:13]
-            return "automix", video_id, list_id
-        return "playlist", video_id, list_id
-
-    return "single", video_id, None
+    if not video_id and "youtu.be" in parsed.netloc.lower():
+        part = parsed.path.lstrip("/").split("/")[0]
+        if part:
+            video_id = part
+    if kind == "mix":
+        return ("automix", video_id, list_id)
+    return (kind, video_id, list_id)
 
 
 class YTGrabWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("ytgrab")
+        self.setWindowIcon(QIcon.fromTheme("ytgrab", QIcon("/usr/share/icons/hicolor/scalable/apps/ytgrab.svg")))
         self.setMinimumSize(720, 640)
         self.process: QProcess | None = None
         self.queue: list[str] = []
@@ -210,7 +264,7 @@ class YTGrabWindow(QMainWindow):
         self.url_box.setObjectName("UrlBox")
         self.url_box.setFixedHeight(84)
         self.url_box.setPlaceholderText(
-            "Paste one or more YouTube links (videos, playlists, or RD Auto-Mixes) — one per line..."
+            "Paste URLs (YouTube, Instagram, X/Twitter, Facebook, TikTok, Reddit, SoundCloud...) — one per line..."
         )
         self.url_box.textChanged.connect(self._on_urls_changed)
 
@@ -229,7 +283,27 @@ class YTGrabWindow(QMainWindow):
 
         # Mode & Format Row
         opts_row = QHBoxLayout()
+        self.platform_combo = QComboBox()
+        self.platform_combo.addItems([
+            "YouTube",
+            "Auto-Detect",
+            "Instagram",
+            "X / Twitter",
+            "Facebook",
+            "TikTok",
+            "Reddit",
+            "SoundCloud",
+            "Bandcamp",
+            "Twitch",
+            "Vimeo",
+            "Generic Web",
+        ])
+        self.platform_combo.setToolTip("Select target platform (YouTube default, or Auto-Detect for mixed URLs)")
+        self.platform_combo.currentTextChanged.connect(self._on_platform_changed)
+        opts_row.addWidget(QLabel("Platform:"))
+        opts_row.addWidget(self.platform_combo)
         opts_row.addWidget(QLabel("Link Mode:"))
+
         self.mode_combo = QComboBox()
         self.mode_combo.addItems([
             "Auto-Detect per URL (Recommended)",
@@ -265,7 +339,7 @@ class YTGrabWindow(QMainWindow):
         self.chk_metadata = QCheckBox("Embed Title/Artist Tags")
         self.chk_metadata.setChecked(True)
 
-        self.chk_thumbnail = QCheckBox("Embed Cover Art (downloads .webp)")
+        self.chk_thumbnail = QCheckBox("Embed Cover Art (isolated in /tmp)")
         self.chk_thumbnail.setChecked(False)
 
         self.chk_archive = QCheckBox("Skip Already Downloaded")
@@ -281,7 +355,7 @@ class YTGrabWindow(QMainWindow):
 
         # Resilience Row (Anti-403 Pacing + Always-Interactive Browser Cookies)
         flags_row2 = QHBoxLayout()
-        self.chk_pacing = QCheckBox("Anti-403 Pacing (3-7s sleep)")
+        self.chk_pacing = QCheckBox("Anti-403 Pacing (1-2s sleep)")
         self.chk_pacing.setChecked(True)
 
         self.chk_cookies = QCheckBox("Browser Cookies:")
@@ -367,7 +441,24 @@ class YTGrabWindow(QMainWindow):
         if chosen:
             self.dir_input.setText(chosen)
 
+    def _on_platform_changed(self, platform_text: str):
+        video_platforms = {"Instagram", "X / Twitter", "Facebook", "TikTok", "Reddit", "Twitch", "Vimeo"}
+        audio_platforms = {"SoundCloud", "Bandcamp"}
+        if platform_text in video_platforms:
+            self.format_combo.setCurrentText("MP4 (1080p Video)")
+        elif platform_text in audio_platforms:
+            self.format_combo.setCurrentText("MP3 (Best V0 Audio)")
+
     def _on_urls_changed(self):
+        if hasattr(self, "platform_combo") and hasattr(self, "format_combo"):
+            if self.platform_combo.currentText() in ("YouTube", "Auto-Detect"):
+                lines = [ln.strip() for ln in self.url_box.toPlainText().splitlines() if ln.strip()]
+                if lines:
+                    plat, _kind, _norm = classify_url(lines[0], "auto")
+                    if plat in ("instagram", "twitter", "facebook", "tiktok", "reddit", "twitch", "vimeo"):
+                        self.format_combo.setCurrentText("MP4 (1080p Video)")
+                    elif plat in ("soundcloud", "bandcamp"):
+                        self.format_combo.setCurrentText("MP3 (Best V0 Audio)")
         urls = self._get_urls()
         if not urls:
             self.detected_badge.setText("Ready")
@@ -447,19 +538,53 @@ class YTGrabWindow(QMainWindow):
         if self.chk_metadata.isChecked():
             args.append("--add-metadata")
 
+        platform_map = {
+            "YouTube": "youtube",
+            "Auto-Detect": "auto",
+            "Instagram": "instagram",
+            "X / Twitter": "twitter",
+            "Facebook": "facebook",
+            "TikTok": "tiktok",
+            "Reddit": "reddit",
+            "SoundCloud": "soundcloud",
+            "Bandcamp": "bandcamp",
+            "Twitch": "twitch",
+            "Vimeo": "vimeo",
+            "Generic Web": "web",
+        }
+        selected_plat = platform_map.get(self.platform_combo.currentText(), "auto")
+        # If user left default "YouTube" selected but pasted an Instagram/X/TikTok/FB link, auto-detect seamlessly
+        if selected_plat == "youtube" and not any(d in target_url.lower() for d in ("youtube.com", "youtu.be", "music.youtube.com")):
+            selected_plat = "auto"
+
+        platform, _detected_kind, target_url = classify_url(target_url, selected_plat)
+
         if self.chk_thumbnail.isChecked():
-            args.append("--embed-thumbnail")
+            args.extend(["--embed-thumbnail", "--convert-thumbnails", "jpg"])
 
         if self.chk_archive.isChecked():
             args.extend(["--download-archive", str(self.archive_file)])
 
-        if is_batch and self.chk_pacing.isChecked():
-            args.extend(["--sleep-requests", "1.5", "--sleep-interval", "3", "--max-sleep-interval", "7"])
+        if (is_batch or platform == "instagram") and self.chk_pacing.isChecked():
+            args.extend(["--sleep-requests", "0.5", "--sleep-interval", "1", "--max-sleep-interval", "2"])
 
         if self.chk_cookies.isChecked():
             args.extend(["--cookies-from-browser", self.browser_combo.currentText()])
+        elif platform == "instagram":
+            args.extend(["--cookies-from-browser", self.browser_combo.currentText()])
+            for attr in ("log_box", "console", "log_output", "txt_log"):
+                widget = getattr(self, attr, None)
+                if widget is not None and hasattr(widget, "appendPlainText"):
+                    widget.appendPlainText(f"[instagram] Auto-enabling {self.browser_combo.currentText()} cookies to bypass login wall.")
+                    break
 
-        args.extend(["-o", out_template, target_url])
+        args.extend([
+            "-N", "4",
+            "-P", f"home:{Path(out_template).parent}",
+            "-P", "temp:/tmp/ytgrab",
+            "-o", "%(title).100s [%(id)s].%(ext)s",
+            target_url,
+        ])
         return "yt-dlp", args
 
     def _cleanup_orphaned_thumbnails(self):
@@ -576,6 +701,8 @@ class YTGrabWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
+    app.setDesktopFileName("ytgrab")
+    app.setWindowIcon(QIcon.fromTheme("ytgrab", QIcon("/usr/share/icons/hicolor/scalable/apps/ytgrab.svg")))
     app.setStyle("Fusion")
     app.setStyleSheet(STYLESHEET)
     win = YTGrabWindow()

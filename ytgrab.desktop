@@ -7,3 +7,4 @@ Terminal=false
 Type=Application
 Categories=AudioVideo;Network;Utility;
 Keywords=youtube;yt-dlp;mp3;download;playlist;
+StartupWMClass=ytgrab

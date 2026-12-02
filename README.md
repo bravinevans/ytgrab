@@ -14,21 +14,15 @@ A lightweight desktop app for downloading YouTube videos, playlists, and auto-ge
 
 ```mermaid
 flowchart TD
-    A[User Input: Batch URLs in PyQt6 GUI] --> B[parse_youtube_url]
-    B -->|Single Video| C1[--no-playlist]
-    B -->|Standard Playlist PL...| C2[--yes-playlist --playlist-end N]
-    B -->|Auto-Mix RD...| C3[Rewrite to /watch?v=seed&list=RD...]
+    A[User Input & Platform Selector] --> B[classify_url Router]
+    B -->|YouTube| C1[Single / Playlist / RD Auto-Mix Rewrite]
+    B -->|Social Video: IG / X / FB / TikTok / Reddit| C2[Auto-MP4 Preset + IG Auto-Cookies]
+    B -->|Audio: SoundCloud / Bandcamp| C3[Auto-MP3 V0 Preset]
 
     C1 & C2 & C3 --> D[Flag Assembler]
-    D --> E{Extraction Options}
-    E -->|Format| F1[MP3 V0 / M4A / FLAC / MP4 1080p / MKV]
-    E -->|Hygiene & Speed| F2[-N 4 Chunks + -P temp:/tmp/ytgrab]
-    E -->|Anti-403 & State| F3[Request Pacing + archive.txt + Cookies]
-
-    F1 & F2 & F3 --> G[QProcess: Async yt-dlp Subprocess]
-    G --> H[FFmpeg Post-Processing & Cover Art Muxing in /tmp/ytgrab]
-    H --> I[Move Final Media to Output Directory]
-    I --> J[Sweep Residual Scratch Files & Update Progress Bars]
+    D --> E[-N 4 Parallel Chunks + -P temp:/tmp/ytgrab]
+    E --> F[QProcess: Async yt-dlp + FFmpeg Muxing]
+    F --> G[Atomic Move to Output Folder & Scratch Sweep]
 ```
 
 ## Installation
