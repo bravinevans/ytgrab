@@ -63,4 +63,4 @@ sudo pacman -Rns ytgrab
 Download history is stored in `~/.local/share/ytgrab/archive.txt`. Delete that file if you want to re-download tracks grabbed earlier.
 
 ## Documentation & Engineering Report
-`ytgrab_Engineering_and_Release_Report.docx` — Full architectural breakdown, multi-platform pipeline specification, root-cause incident log, and optimization review.
+[ytgrab_Engineering_and_Release_Report.docx](ytgrab_Engineering_and_Release_Report.docx) — Full architectural breakdown, multi-platform pipeline specification, root-cause incident log, and optimization review.
